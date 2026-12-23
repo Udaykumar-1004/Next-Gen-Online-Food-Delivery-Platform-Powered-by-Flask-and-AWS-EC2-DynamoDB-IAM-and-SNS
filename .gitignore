@@ -1,0 +1,9 @@
+.env
+**/.env
+**/.venv/
+**/venv/
+**/node_modules/
+**/__pycache__/
+**/*.py[cod]
+backend/food_delivery.db
+frontend/dist/

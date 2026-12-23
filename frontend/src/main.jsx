@@ -20,6 +20,7 @@ function App() {
   const [cart, setCart] = useState([]);
   const [orders, setOrders] = useState([]);
   const [available, setAvailable] = useState([]);
+  const [restaurantMenu, setRestaurantMenu] = useState([]);
   const [loading, setLoading] = useState(false);
 
   const refresh = async () => {
@@ -28,7 +29,10 @@ function App() {
       if (user.role === "customer") {
         const [r, o] = await Promise.all([api("/restaurants"), api("/orders/my")]);
         setRestaurants(r); setOrders(o);
-      } else if (user.role === "restaurant") setOrders(await api("/orders/my"));
+      } else if (user.role === "restaurant") {
+        const [o, m] = await Promise.all([api("/orders/my"), api("/menu/my")]);
+        setOrders(o); setRestaurantMenu(m);
+      }
       else {
         const [o, a] = await Promise.all([api("/orders/my"), api("/orders/available")]);
         setOrders(o); setAvailable(a);
@@ -96,12 +100,12 @@ function App() {
     catch (e) { setError(e.message); }
   }
   async function addMenu(e) {
-    e.preventDefault(); const f = new FormData(e.currentTarget);
-    try { await api("/menu", {method:"POST", body:JSON.stringify(Object.fromEntries(f.entries()))}); e.currentTarget.reset(); setNotice("Menu item added."); }
+    e.preventDefault(); const form = e.currentTarget; const f = new FormData(form);
+    try { await api("/menu", {method:"POST", body:JSON.stringify(Object.fromEntries(f.entries()))}); form.reset(); setNotice("Menu item added."); setRestaurantMenu(await api("/menu/my")); }
     catch (e) { setError(e.message); }
   }
   async function toggleAvailability(item) {
-    try { await api(`/menu/${item.item_id}`, {method:"PATCH", body:JSON.stringify({available:!item.available})}); setNotice("Availability updated."); }
+    try { await api(`/menu/${item.item_id}`, {method:"PATCH", body:JSON.stringify({available:!item.available})}); setNotice("Availability updated."); setRestaurantMenu(await api("/menu/my")); }
     catch (e) { setError(e.message); }
   }
 
@@ -142,7 +146,7 @@ function App() {
       {error && <div className="mb-4 rounded-xl bg-red-50 p-3 text-red-700">{error}<button onClick={()=>setError("")} className="float-right">✕</button></div>}
       {notice && <div className="mb-4 rounded-xl bg-green-50 p-3 text-green-700">{notice}<button onClick={()=>setNotice("")} className="float-right">✕</button></div>}
       {user.role==="customer" && <CustomerView {...{restaurants,selected,menu,cart,total,orders,openRestaurant,addToCart,setCart,placeOrder,changeStatus,loading}}/>}
-      {user.role==="restaurant" && <RestaurantView {...{orders,addMenu,changeStatus}}/>}
+      {user.role==="restaurant" && <RestaurantView {...{orders,restaurantMenu,addMenu,toggleAvailability,changeStatus}}/>}
       {user.role==="delivery" && <DeliveryView {...{orders,available,changeStatus}}/>}
     </main>
   </div>;
@@ -172,9 +176,9 @@ function OrderList({orders, role, changeStatus}) {
   if (!orders.length) return <p className="mt-3 text-sm text-slate-500">No orders to show yet.</p>;
   return <div className="mt-3 space-y-3">{orders.map(o=><div key={o.order_id} className="rounded-xl bg-slate-50 p-3"><div className="flex items-center justify-between gap-2"><b className="text-sm">{o.restaurant_name}</b><span className={`rounded-full px-2 py-1 text-xs font-bold ${statusColors[o.status]||"bg-slate-100"}`}>{o.status?.replaceAll("_"," ")}</span></div><p className="mt-1 text-xs text-slate-500">Order {o.order_id.slice(0,8)} · {money(o.total)} · COD</p><p className="mt-1 text-xs text-slate-600">{(o.items||[]).map(i=>`${i.name} × ${i.quantity}`).join(", ")}</p>{role==="customer" && o.status==="PLACED" && <button onClick={()=>changeStatus(o,"CANCELLED")} className="mt-2 text-xs font-semibold text-red-600">Cancel order</button>}</div>)}</div>;
 }
-function RestaurantView({orders,addMenu,changeStatus}) {
+function RestaurantView({orders,restaurantMenu,addMenu,toggleAvailability,changeStatus}) {
   return <div className="grid gap-8 lg:grid-cols-[.8fr_1.2fr]">
-    <section className="rounded-2xl border bg-white p-6 shadow-sm"><h1 className="text-2xl font-black">Restaurant dashboard</h1><p className="mb-5 mt-1 text-sm text-slate-500">Add food items to your restaurant menu.</p><form onSubmit={addMenu} className="space-y-3"><input name="name" required placeholder="Food item name" className="field"/><input name="description" placeholder="Description" className="field"/><input name="price" type="number" min="1" step="0.01" required placeholder="Price (INR)" className="field"/><button className="w-full rounded-xl bg-orange-600 py-3 font-bold text-white">Add menu item</button></form></section>
+    <section className="rounded-2xl border bg-white p-6 shadow-sm"><h1 className="text-2xl font-black">Restaurant dashboard</h1><p className="mb-5 mt-1 text-sm text-slate-500">Add food items to your restaurant menu.</p><form onSubmit={addMenu} className="space-y-3"><input name="name" required placeholder="Food item name" className="field"/><input name="description" placeholder="Description" className="field"/><input name="price" type="number" min="1" step="0.01" required placeholder="Price (INR)" className="field"/><button className="w-full rounded-xl bg-orange-600 py-3 font-bold text-white">Add menu item</button></form><h2 className="mt-7 mb-3 text-lg font-bold">Your menu</h2><div className="space-y-2">{restaurantMenu.map(item=><div key={item.item_id} className="flex items-center justify-between gap-3 rounded-xl bg-slate-50 p-3"><div><b className="text-sm">{item.name}</b><p className="text-xs text-slate-500">{money(item.price)} · {item.available?"Available":"Hidden"}</p></div><button onClick={()=>toggleAvailability(item)} className="rounded-lg border px-3 py-2 text-xs font-semibold">{item.available?"Disable":"Enable"}</button></div>)}{!restaurantMenu.length&&<p className="text-sm text-slate-500">No menu items yet.</p>}</div></section>
     <section><h2 className="mb-4 text-2xl font-bold">Incoming orders</h2><div className="space-y-4">{orders.map(o=><div key={o.order_id} className="rounded-2xl border bg-white p-5 shadow-sm"><div className="flex flex-wrap justify-between gap-2"><b>Order {o.order_id.slice(0,8)}</b><span className={`rounded-full px-3 py-1 text-xs font-bold ${statusColors[o.status]}`}>{o.status}</span></div><p className="mt-2 text-sm text-slate-600">Customer: {o.customer_name} · {money(o.total)} · COD</p><p className="mt-1 text-sm">{o.items.map(i=>`${i.name} × ${i.quantity}`).join(", ")}</p><p className="mt-1 text-xs text-slate-500">Deliver to: {o.delivery_address}</p><div className="mt-4 flex flex-wrap gap-2">{o.status==="PLACED" && <><button onClick={()=>changeStatus(o,"ACCEPTED")} className="rounded-lg bg-green-600 px-3 py-2 text-sm font-bold text-white">Accept</button><button onClick={()=>changeStatus(o,"CANCELLED")} className="rounded-lg bg-red-100 px-3 py-2 text-sm font-bold text-red-700">Reject</button></>}{o.status==="ACCEPTED" && <button onClick={()=>changeStatus(o,"PREPARING")} className="rounded-lg bg-violet-600 px-3 py-2 text-sm font-bold text-white">Start preparing</button>}{o.status==="PREPARING" && <button onClick={()=>changeStatus(o,"READY")} className="rounded-lg bg-emerald-600 px-3 py-2 text-sm font-bold text-white">Mark ready for pickup</button>}</div></div>)}{!orders.length&&<p className="text-slate-500">No incoming orders yet.</p>}</div></section>
     <style>{`.field{width:100%;border:1px solid #dbe1ea;border-radius:12px;padding:12px;outline:none}.field:focus{border-color:#f97316}`}</style>
   </div>;
